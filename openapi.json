@@ -3518,7 +3518,7 @@
         ]
       },
       "post": {
-        "description": "Create a new application from a Git repository or Docker image. The application is created with a default web process, auto deploy disabled, and an initial deployment is not triggered automatically - use the Deploy endpoint to start the first deployment. Auto deploy can be enabled later via the Update endpoint but only works with privateGit applications. If Sevalla cannot access the Git repository, the request fails with a 400 error that explains why and links to the page where access can be granted (for example the repository access settings of the GitHub App used by Sevalla).",
+        "description": "Create a new application from a Git repository or Docker image. The application is created with a default web process, auto deploy disabled, and an initial deployment is not triggered automatically - use the Deploy endpoint to start the first deployment. Auto deploy can be enabled later via the Update endpoint but only works with privateGit applications. If Sevalla cannot access the Git repository, the request fails with a 400 error that explains why and links to the page where access can be granted (for example the company's Git connections page, where owners and admins connect or share the repository).",
         "operationId": "createApplicationV3",
         "requestBody": {
           "content": {
@@ -6535,7 +6535,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "allow_deploy_paths": {
-                    "description": "Glob patterns for file paths that trigger a deployment. When set, only commits touching these paths trigger auto deploy. Mutually exclusive with ignore_deploy_paths.",
+                    "description": "Glob patterns for file paths that trigger a deployment. When set, only commits touching these paths trigger auto deploy. Mutually exclusive with ignore_deploy_paths. At most 50 patterns of up to 200 characters, with at most 2 `*` in each folder or file name.",
                     "example": [
                       "src/**",
                       "package.json"
@@ -6663,7 +6663,7 @@
                     "type": "boolean"
                   },
                   "ignore_deploy_paths": {
-                    "description": "Glob patterns for file paths to exclude from deployment triggers. Commits that only touch ignored paths will not trigger auto deploy. Mutually exclusive with allow_deploy_paths.",
+                    "description": "Glob patterns for file paths to exclude from deployment triggers. Commits that only touch ignored paths will not trigger auto deploy. Mutually exclusive with allow_deploy_paths. At most 50 patterns of up to 200 characters, with at most 2 `*` in each folder or file name.",
                     "example": [
                       "docs/**",
                       "README.md"
@@ -12909,6 +12909,469 @@
           }
         },
         "summary": "Get application deployment logs",
+        "tags": [
+          "Applications"
+        ],
+        "x-required-permissions": [
+          "APP:READ"
+        ]
+      }
+    },
+    "/applications/{id}/deployments/{deployment_id}/metrics": {
+      "get": {
+        "description": "Retrieve the memory, CPU and network a deployment's build used, measured every 20 seconds from the start of the build until the deployment finished (or until now while it is still running), together with the build's memory and CPU limits. `out_of_memory` tells you whether the build ran out of memory, which often fails a build with an unclear error. Measurements are kept for one month: older deployments return empty series. Deployments without a build step (a Docker image or a restart) return 404.",
+        "operationId": "getApplicationDeploymentMetricsV3",
+        "parameters": [
+          {
+            "description": "Application identifier",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "example": "fb5e5168-4281-4bec-94c5-0d1584e9e657",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Deployment identifier",
+            "in": "path",
+            "name": "deployment_id",
+            "required": true,
+            "schema": {
+              "example": "fb5e5168-4281-4bec-94c5-0d1584e9e657",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "cpu_limit": {
+                      "description": "CPU limit of the build container, in cores",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "time": {
+                            "description": "When the measurement was taken, in ISO 8601 format",
+                            "example": "2026-11-26T12:10:20.000Z",
+                            "type": "string"
+                          },
+                          "value": {
+                            "description": "The measured value",
+                            "example": 1.5,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "time",
+                          "value"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "cpu_usage": {
+                      "description": "CPU the build container used, in cores (1.5 means one and a half CPUs)",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "time": {
+                            "description": "When the measurement was taken, in ISO 8601 format",
+                            "example": "2026-11-26T12:10:20.000Z",
+                            "type": "string"
+                          },
+                          "value": {
+                            "description": "The measured value",
+                            "example": 1.5,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "time",
+                          "value"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "deployment_id": {
+                      "description": "Deployment identifier",
+                      "example": "fb5e5168-4281-4bec-94c5-0d1584e9e657",
+                      "type": "string"
+                    },
+                    "from": {
+                      "description": "Start of the measured range: when the build started (or was queued, if it has not started yet)",
+                      "example": "2026-11-26T12:10:00.000Z",
+                      "type": "string"
+                    },
+                    "memory_limit": {
+                      "description": "Memory limit of the build container, in bytes",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "time": {
+                            "description": "When the measurement was taken, in ISO 8601 format",
+                            "example": "2026-11-26T12:10:20.000Z",
+                            "type": "string"
+                          },
+                          "value": {
+                            "description": "The measured value",
+                            "example": 1.5,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "time",
+                          "value"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "memory_usage": {
+                      "description": "Memory the build container used, in bytes",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "time": {
+                            "description": "When the measurement was taken, in ISO 8601 format",
+                            "example": "2026-11-26T12:10:20.000Z",
+                            "type": "string"
+                          },
+                          "value": {
+                            "description": "The measured value",
+                            "example": 1.5,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "time",
+                          "value"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "network_received": {
+                      "description": "Network traffic the build received, in bytes per second",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "time": {
+                            "description": "When the measurement was taken, in ISO 8601 format",
+                            "example": "2026-11-26T12:10:20.000Z",
+                            "type": "string"
+                          },
+                          "value": {
+                            "description": "The measured value",
+                            "example": 1.5,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "time",
+                          "value"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "network_sent": {
+                      "description": "Network traffic the build sent, in bytes per second",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "time": {
+                            "description": "When the measurement was taken, in ISO 8601 format",
+                            "example": "2026-11-26T12:10:20.000Z",
+                            "type": "string"
+                          },
+                          "value": {
+                            "description": "The measured value",
+                            "example": 1.5,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "time",
+                          "value"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "out_of_memory": {
+                      "description": "Whether the build ran out of memory: a process in the build container was stopped for using more than the memory limit, which often fails the build with an unclear error",
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "step_seconds": {
+                      "description": "Seconds between two measurements. The build container is measured every 20 seconds",
+                      "example": 20,
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "to": {
+                      "description": "End of the measured range: when the deployment finished, or now while it is still running",
+                      "example": "2026-11-26T12:14:00.000Z",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "deployment_id",
+                    "from",
+                    "to",
+                    "step_seconds",
+                    "out_of_memory",
+                    "memory_usage",
+                    "memory_limit",
+                    "cpu_usage",
+                    "cpu_limit",
+                    "network_received",
+                    "network_sent"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "description": "Error tracking code for support reference",
+                          "example": "err-abc-123",
+                          "type": "string"
+                        },
+                        "message": {
+                          "description": "Additional error details or instructions",
+                          "example": "If you need assistance, please contact support and provide this error code.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "message": {
+                      "description": "Error message",
+                      "example": "Unauthorized",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "HTTP status code",
+                      "example": 401,
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "message",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "description": "Error tracking code for support reference",
+                          "example": "err-abc-123",
+                          "type": "string"
+                        },
+                        "message": {
+                          "description": "Additional error details or instructions",
+                          "example": "If you need assistance, please contact support and provide this error code.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "message": {
+                      "description": "Error message",
+                      "example": "This API key is missing the <RESOURCE>:<ACTION> permission. Grant it to the key or use a key that has it.",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "HTTP status code",
+                      "example": 403,
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "message",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "description": "Error tracking code for support reference",
+                          "example": "err-abc-123",
+                          "type": "string"
+                        },
+                        "message": {
+                          "description": "Additional error details or instructions",
+                          "example": "If you need assistance, please contact support and provide this error code.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "message": {
+                      "description": "Error message",
+                      "example": "Not found",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "HTTP status code",
+                      "example": 404,
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "message",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "description": "Error tracking code for support reference",
+                          "example": "err-abc-123",
+                          "type": "string"
+                        },
+                        "message": {
+                          "description": "Additional error details or instructions",
+                          "example": "If you need assistance, please contact support and provide this error code.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "message": {
+                      "description": "Error message",
+                      "example": "Too many requests",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "HTTP status code",
+                      "example": 429,
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "message",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "description": "Error tracking code for support reference",
+                          "example": "err-abc-123",
+                          "type": "string"
+                        },
+                        "message": {
+                          "description": "Additional error details or instructions",
+                          "example": "If you need assistance, please contact support and provide this error code.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "message": {
+                      "description": "Error message",
+                      "example": "Internal Server Error",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "HTTP status code",
+                      "example": 500,
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "message",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Get application deployment build metrics",
         "tags": [
           "Applications"
         ],
@@ -20153,7 +20616,7 @@
     },
     "/applications/{id}/maintenance-mode": {
       "get": {
-        "description": "Retrieve the maintenance mode configuration for an application. Returns whether maintenance mode is active and the URL of the custom maintenance page, if one is set. If maintenance mode has never been configured, returns a default state with `is_enabled` false and `page_url` null.",
+        "description": "Retrieve the maintenance mode configuration for an application. Returns whether maintenance mode is switched on and the URL of the custom maintenance page, if one is set. If maintenance mode has never been configured, returns a default state with `is_enabled` false and `page_url` null.",
         "operationId": "getApplicationMaintenanceModeV3",
         "parameters": [
           {
@@ -20182,7 +20645,7 @@
                       "type": "boolean"
                     },
                     "page_url": {
-                      "description": "HTTPS URL of a page to serve as the maintenance page, for example a Sevalla static site. The edge fetches the page body and serves it on every domain of the application with status 503, so visitors never see this URL. When null the default Sevalla maintenance page is served. Content changes on the page take up to 60 seconds to show.",
+                      "description": "HTTPS URL of a page to serve as the maintenance page, for example a Sevalla static site or another Sevalla application. The content of the page is served on every domain of the application with status 503, and visitors stay on the address they opened. When null the default maintenance page is served. The page must be public, because it is fetched without cookies, and at most 1 MB. Up to 4 redirects to other HTTPS addresses are followed. The whole page must arrive within 3 seconds, redirects included. If it is slower, returns an error or cannot be reached, the default page is served and the page is tried again after 60 seconds. A visitor can wait up to 3 seconds while the page is fetched. Content changes on the page take up to 60 seconds to show.",
                       "example": "https://status.example.com",
                       "type": [
                         "string",
@@ -20390,7 +20853,7 @@
         ]
       },
       "put": {
-        "description": "Turn maintenance mode on or off for an application and optionally set a custom maintenance page URL. While enabled, every request to every domain of the application gets the maintenance page with status 503 and a Retry-After header instead of reaching the application. There are no path, method or visitor exceptions, and IP restrictions still apply first. The application keeps running and deployments still work. The change is written to the edge synchronously but can take up to 5 minutes to reach every location. Returns the updated state.",
+        "description": "Turn maintenance mode on or off for an application and optionally set a custom maintenance page URL. While enabled, every request to every domain of the application gets the maintenance page with status 503 and a Retry-After header instead of reaching the application. There are no path, method or visitor exceptions, and IP restrictions still apply first. Requests that reach the application through a Sevalla load balancer get the maintenance page too, and the load balancer does not send them to another destination. The application keeps running and deployments still work. The switch is applied to the application's routes in the background and takes effect within a minute, usually in about 10 seconds. Turning it on also purges the cache of the application, so cached pages stop showing. Subdomains served through a wildcard domain are not purged, so cached pages on them can show until they expire. Returns the updated state.",
         "operationId": "updateApplicationMaintenanceModeV3",
         "parameters": [
           {
@@ -20426,7 +20889,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "HTTPS URL of a page to serve as the maintenance page, for example a Sevalla static site. The edge fetches the page body and serves it on every domain of the application with status 503, so visitors never see this URL. When null the default Sevalla maintenance page is served. Content changes on the page take up to 60 seconds to show. Must start with https:// and be at most 2048 characters. This is a full replace: when omitted or null, any previously set page URL is cleared and the default page is served.",
+                    "description": "HTTPS URL of a page to serve as the maintenance page, for example a Sevalla static site or another Sevalla application. The content of the page is served on every domain of the application with status 503, and visitors stay on the address they opened. When null the default maintenance page is served. The page must be public, because it is fetched without cookies, and at most 1 MB. Up to 4 redirects to other HTTPS addresses are followed. The whole page must arrive within 3 seconds, redirects included. If it is slower, returns an error or cannot be reached, the default page is served and the page is tried again after 60 seconds. A visitor can wait up to 3 seconds while the page is fetched. Content changes on the page take up to 60 seconds to show. The URL must start with https:// and a domain name without a port, username or password, be at most 2048 characters long and contain only A-Z, a-z, 0-9 and -._~:/?#[]@!&()*+,;=% (percent-encode anything else). This is a full replace: when omitted or null, any previously set page URL is cleared and the default page is served.",
                     "example": "https://status.example.com"
                   }
                 },
@@ -20452,7 +20915,7 @@
                       "type": "boolean"
                     },
                     "page_url": {
-                      "description": "HTTPS URL of a page to serve as the maintenance page, for example a Sevalla static site. The edge fetches the page body and serves it on every domain of the application with status 503, so visitors never see this URL. When null the default Sevalla maintenance page is served. Content changes on the page take up to 60 seconds to show.",
+                      "description": "HTTPS URL of a page to serve as the maintenance page, for example a Sevalla static site or another Sevalla application. The content of the page is served on every domain of the application with status 503, and visitors stay on the address they opened. When null the default maintenance page is served. The page must be public, because it is fetched without cookies, and at most 1 MB. Up to 4 redirects to other HTTPS addresses are followed. The whole page must arrive within 3 seconds, redirects included. If it is slower, returns an error or cannot be reached, the default page is served and the page is tried again after 60 seconds. A visitor can wait up to 3 seconds while the page is fetched. Content changes on the page take up to 60 seconds to show.",
                       "example": "https://status.example.com",
                       "type": [
                         "string",
@@ -40149,7 +40612,7 @@
         ]
       },
       "get": {
-        "description": "Retrieve the full details of a database including connection hostnames, TLS settings with the CA certificate, cluster information, and current status.",
+        "description": "Retrieve the full details of a database including connection hostnames, TLS settings with the CA certificate and the key algorithms of the CA and server certificates, cluster information, and current status.",
         "operationId": "getDatabaseV3",
         "parameters": [
           {
@@ -40385,10 +40848,112 @@
                         "null"
                       ]
                     },
+                    "tls_ca_certificate_details": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "expires_at": {
+                              "description": "Timestamp when the certificate expires, in ISO 8601 format",
+                              "example": "2035-11-13T12:00:00.000Z",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                              "type": "string"
+                            },
+                            "key_algorithm": {
+                              "description": "Key algorithm and size of the certificate in one label. Examples: `ECDSA P-256`, `ECDSA P-384`, `RSA 2048`, `RSA 4096`. This is not a fixed list: certificates issued later can use other algorithms, including post-quantum ones such as `ML-DSA-65`, so treat it as free text. Use it to check that your client supports the key before you connect with TLS.",
+                              "example": "ECDSA P-256",
+                              "type": "string"
+                            },
+                            "key_size": {
+                              "anyOf": [
+                                {
+                                  "maximum": 9007199254740991,
+                                  "minimum": -9007199254740991,
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Size of the public key in bits for ECDSA and RSA keys: the size of the curve for ECDSA (256, 384 or 521), the length of the modulus for RSA (2048 or 4096). Null for key types that have no bit size, such as post-quantum ones. Their parameter set is only part of the name, for example `ML-DSA-65`.",
+                              "example": 256
+                            },
+                            "key_type": {
+                              "description": "Type of the public key of the certificate. Examples: `ECDSA` - elliptic curve key, `RSA` - RSA key, `Ed25519` - Edwards curve key. Other key types are returned under their own name, for example `ML-DSA-65`, so do not treat this as a fixed list.",
+                              "example": "ECDSA",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "key_algorithm",
+                            "key_type",
+                            "key_size",
+                            "expires_at"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Details read from the CA certificate in `tls_ca_certificate`: its key algorithm, key size and expiry. The values can differ between databases, because they depend on when the certificate was issued. Null while TLS is off or when the database has no CA certificate."
+                    },
                     "tls_enabled": {
                       "description": "Whether the database accepts TLS connections. PostgreSQL, MySQL and MariaDB serve TLS on their usual port next to plaintext, inside the cluster and through the external connection. Redis and Valkey serve TLS on port 6380 next to plaintext 6379 inside the cluster, and their external connection requires TLS (`rediss://`). Always true for databases created on OCI clusters.",
                       "example": true,
                       "type": "boolean"
+                    },
+                    "tls_server_certificate_details": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "expires_at": {
+                              "description": "Timestamp when the certificate expires, in ISO 8601 format",
+                              "example": "2035-11-13T12:00:00.000Z",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                              "type": "string"
+                            },
+                            "key_algorithm": {
+                              "description": "Key algorithm and size of the certificate in one label. Examples: `ECDSA P-256`, `ECDSA P-384`, `RSA 2048`, `RSA 4096`. This is not a fixed list: certificates issued later can use other algorithms, including post-quantum ones such as `ML-DSA-65`, so treat it as free text. Use it to check that your client supports the key before you connect with TLS.",
+                              "example": "ECDSA P-256",
+                              "type": "string"
+                            },
+                            "key_size": {
+                              "anyOf": [
+                                {
+                                  "maximum": 9007199254740991,
+                                  "minimum": -9007199254740991,
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Size of the public key in bits for ECDSA and RSA keys: the size of the curve for ECDSA (256, 384 or 521), the length of the modulus for RSA (2048 or 4096). Null for key types that have no bit size, such as post-quantum ones. Their parameter set is only part of the name, for example `ML-DSA-65`.",
+                              "example": 256
+                            },
+                            "key_type": {
+                              "description": "Type of the public key of the certificate. Examples: `ECDSA` - elliptic curve key, `RSA` - RSA key, `Ed25519` - Edwards curve key. Other key types are returned under their own name, for example `ML-DSA-65`, so do not treat this as a fixed list.",
+                              "example": "ECDSA",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "key_algorithm",
+                            "key_type",
+                            "key_size",
+                            "expires_at"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Details of the certificate the database server presents to clients: its key algorithm, key size and expiry. This is the key used in the TLS handshake, and it can differ from the key of the CA that signed it (for example an `RSA 2048` server certificate signed by an `ECDSA P-256` CA). Read from the running database and cached for up to 4 hours. Null while TLS is off, when the database has no CA certificate, or when the certificate cannot be read at the moment."
                     },
                     "type": {
                       "description": "Database engine type. `postgresql` - PostgreSQL. `mariadb` - MariaDB. `mysql` - MySQL. `redis` - Redis. `valkey` - Valkey.",
@@ -40442,6 +41007,8 @@
                     "external_port",
                     "tls_enabled",
                     "tls_ca_certificate",
+                    "tls_ca_certificate_details",
+                    "tls_server_certificate_details",
                     "created_at",
                     "updated_at"
                   ],
@@ -53150,7 +53717,7 @@
     },
     "/git/providers": {
       "get": {
-        "description": "Retrieve available Git providers (GitHub, Bitbucket, GitLab) with the URL to open in a browser to connect each one. GitHub also includes a settings_url for managing repository access permissions.",
+        "description": "Retrieve available Git providers (GitHub, Bitbucket, GitLab) with the URL to open in a browser to connect each one: the company's Git connections page in the dashboard, where owners and admins connect GitHub organizations and share GitLab and Bitbucket repositories with the company. GitHub also includes a settings_url that opens the GitHub app's installation settings, where the repositories it can access are chosen.",
         "operationId": "listGitProvidersV3",
         "responses": {
           "200": {
@@ -74848,7 +75415,7 @@
         ]
       },
       "post": {
-        "description": "Create a new static site from a Git repository. No deployment is started - trigger the first one with the Deploy Static Site endpoint. If Sevalla cannot access the Git repository, the request fails with a 400 error that explains why and links to the page where access can be granted (for example the repository access settings of the GitHub App used by Sevalla). The company needs a valid payment method on file, otherwise the request fails with a 400 error and nothing is created.",
+        "description": "Create a new static site from a Git repository. No deployment is started - trigger the first one with the Deploy Static Site endpoint. If Sevalla cannot access the Git repository, the request fails with a 400 error that explains why and links to the page where access can be granted (for example the company's Git connections page, where owners and admins connect or share the repository). The company needs a valid payment method on file, otherwise the request fails with a 400 error and nothing is created.",
         "operationId": "createStaticSiteV3",
         "requestBody": {
           "content": {
@@ -74857,7 +75424,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "allow_deploy_paths": {
-                    "description": "Glob patterns for file paths that trigger a deployment. When set, only commits touching these paths trigger auto deploy. Mutually exclusive with ignore_deploy_paths.",
+                    "description": "Glob patterns for file paths that trigger a deployment. When set, only commits touching these paths trigger auto deploy. Mutually exclusive with ignore_deploy_paths. At most 50 patterns of up to 200 characters, with at most 2 `*` in each folder or file name.",
                     "example": [
                       "src/**",
                       "package.json"
@@ -74909,7 +75476,7 @@
                     "type": "string"
                   },
                   "ignore_deploy_paths": {
-                    "description": "Glob patterns for file paths to exclude from deployment triggers. Commits that only touch ignored paths will not trigger auto deploy. Mutually exclusive with allow_deploy_paths.",
+                    "description": "Glob patterns for file paths to exclude from deployment triggers. Commits that only touch ignored paths will not trigger auto deploy. Mutually exclusive with allow_deploy_paths. At most 50 patterns of up to 200 characters, with at most 2 `*` in each folder or file name.",
                     "example": [
                       "docs/**",
                       "README.md"
@@ -76282,7 +76849,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "allow_deploy_paths": {
-                    "description": "Glob patterns for file paths that trigger a deployment. When set, only commits touching these paths trigger auto deploy. Mutually exclusive with ignore_deploy_paths.",
+                    "description": "Glob patterns for file paths that trigger a deployment. When set, only commits touching these paths trigger auto deploy. Mutually exclusive with ignore_deploy_paths. At most 50 patterns of up to 200 characters, with at most 2 `*` in each folder or file name.",
                     "example": [
                       "src/**",
                       "package.json"
@@ -76349,7 +76916,7 @@
                     "example": "github"
                   },
                   "ignore_deploy_paths": {
-                    "description": "Glob patterns for file paths to exclude from deployment triggers. Commits that only touch ignored paths will not trigger auto deploy. Mutually exclusive with allow_deploy_paths.",
+                    "description": "Glob patterns for file paths to exclude from deployment triggers. Commits that only touch ignored paths will not trigger auto deploy. Mutually exclusive with allow_deploy_paths. At most 50 patterns of up to 200 characters, with at most 2 `*` in each folder or file name.",
                     "example": [
                       "docs/**",
                       "README.md"
@@ -79584,6 +80151,469 @@
           }
         },
         "summary": "Get static site deployment logs",
+        "tags": [
+          "Static sites"
+        ],
+        "x-required-permissions": [
+          "STATIC_SITE:READ"
+        ]
+      }
+    },
+    "/static-sites/{id}/deployments/{deployment_id}/metrics": {
+      "get": {
+        "description": "Retrieve the memory, CPU and network a static site deployment's build used, measured every 20 seconds from the start of the build until the deployment finished (or until now while it is still running), together with the build's memory and CPU limits. `out_of_memory` tells you whether the build ran out of memory, which often fails a build with an unclear error. Measurements are kept for one month: older deployments return empty series. Builds that ran where builds aren't measured yet return 404.",
+        "operationId": "getStaticSiteDeploymentMetricsV3",
+        "parameters": [
+          {
+            "description": "Static site identifier",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "example": "fb5e5168-4281-4bec-94c5-0d1584e9e657",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Deployment identifier",
+            "in": "path",
+            "name": "deployment_id",
+            "required": true,
+            "schema": {
+              "example": "fb5e5168-4281-4bec-94c5-0d1584e9e657",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "cpu_limit": {
+                      "description": "CPU limit of the build container, in cores",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "time": {
+                            "description": "When the measurement was taken, in ISO 8601 format",
+                            "example": "2026-11-26T12:10:20.000Z",
+                            "type": "string"
+                          },
+                          "value": {
+                            "description": "The measured value",
+                            "example": 1.5,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "time",
+                          "value"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "cpu_usage": {
+                      "description": "CPU the build container used, in cores (1.5 means one and a half CPUs)",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "time": {
+                            "description": "When the measurement was taken, in ISO 8601 format",
+                            "example": "2026-11-26T12:10:20.000Z",
+                            "type": "string"
+                          },
+                          "value": {
+                            "description": "The measured value",
+                            "example": 1.5,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "time",
+                          "value"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "deployment_id": {
+                      "description": "Deployment identifier",
+                      "example": "fb5e5168-4281-4bec-94c5-0d1584e9e657",
+                      "type": "string"
+                    },
+                    "from": {
+                      "description": "Start of the measured range: when the build started (or was queued, if it has not started yet)",
+                      "example": "2026-11-26T12:10:00.000Z",
+                      "type": "string"
+                    },
+                    "memory_limit": {
+                      "description": "Memory limit of the build container, in bytes",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "time": {
+                            "description": "When the measurement was taken, in ISO 8601 format",
+                            "example": "2026-11-26T12:10:20.000Z",
+                            "type": "string"
+                          },
+                          "value": {
+                            "description": "The measured value",
+                            "example": 1.5,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "time",
+                          "value"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "memory_usage": {
+                      "description": "Memory the build container used, in bytes",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "time": {
+                            "description": "When the measurement was taken, in ISO 8601 format",
+                            "example": "2026-11-26T12:10:20.000Z",
+                            "type": "string"
+                          },
+                          "value": {
+                            "description": "The measured value",
+                            "example": 1.5,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "time",
+                          "value"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "network_received": {
+                      "description": "Network traffic the build received, in bytes per second",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "time": {
+                            "description": "When the measurement was taken, in ISO 8601 format",
+                            "example": "2026-11-26T12:10:20.000Z",
+                            "type": "string"
+                          },
+                          "value": {
+                            "description": "The measured value",
+                            "example": 1.5,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "time",
+                          "value"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "network_sent": {
+                      "description": "Network traffic the build sent, in bytes per second",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "time": {
+                            "description": "When the measurement was taken, in ISO 8601 format",
+                            "example": "2026-11-26T12:10:20.000Z",
+                            "type": "string"
+                          },
+                          "value": {
+                            "description": "The measured value",
+                            "example": 1.5,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "time",
+                          "value"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "out_of_memory": {
+                      "description": "Whether the build ran out of memory: a process in the build container was stopped for using more than the memory limit, which often fails the build with an unclear error",
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "step_seconds": {
+                      "description": "Seconds between two measurements. The build container is measured every 20 seconds",
+                      "example": 20,
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "to": {
+                      "description": "End of the measured range: when the deployment finished, or now while it is still running",
+                      "example": "2026-11-26T12:14:00.000Z",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "deployment_id",
+                    "from",
+                    "to",
+                    "step_seconds",
+                    "out_of_memory",
+                    "memory_usage",
+                    "memory_limit",
+                    "cpu_usage",
+                    "cpu_limit",
+                    "network_received",
+                    "network_sent"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "description": "Error tracking code for support reference",
+                          "example": "err-abc-123",
+                          "type": "string"
+                        },
+                        "message": {
+                          "description": "Additional error details or instructions",
+                          "example": "If you need assistance, please contact support and provide this error code.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "message": {
+                      "description": "Error message",
+                      "example": "Unauthorized",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "HTTP status code",
+                      "example": 401,
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "message",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "description": "Error tracking code for support reference",
+                          "example": "err-abc-123",
+                          "type": "string"
+                        },
+                        "message": {
+                          "description": "Additional error details or instructions",
+                          "example": "If you need assistance, please contact support and provide this error code.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "message": {
+                      "description": "Error message",
+                      "example": "This API key is missing the <RESOURCE>:<ACTION> permission. Grant it to the key or use a key that has it.",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "HTTP status code",
+                      "example": 403,
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "message",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "description": "Error tracking code for support reference",
+                          "example": "err-abc-123",
+                          "type": "string"
+                        },
+                        "message": {
+                          "description": "Additional error details or instructions",
+                          "example": "If you need assistance, please contact support and provide this error code.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "message": {
+                      "description": "Error message",
+                      "example": "Not found",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "HTTP status code",
+                      "example": 404,
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "message",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "description": "Error tracking code for support reference",
+                          "example": "err-abc-123",
+                          "type": "string"
+                        },
+                        "message": {
+                          "description": "Additional error details or instructions",
+                          "example": "If you need assistance, please contact support and provide this error code.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "message": {
+                      "description": "Error message",
+                      "example": "Too many requests",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "HTTP status code",
+                      "example": 429,
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "message",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "description": "Error tracking code for support reference",
+                          "example": "err-abc-123",
+                          "type": "string"
+                        },
+                        "message": {
+                          "description": "Additional error details or instructions",
+                          "example": "If you need assistance, please contact support and provide this error code.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "message": {
+                      "description": "Error message",
+                      "example": "Internal Server Error",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "HTTP status code",
+                      "example": 500,
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "message",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Get static site deployment build metrics",
         "tags": [
           "Static sites"
         ],
