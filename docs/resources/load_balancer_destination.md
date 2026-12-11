@@ -13,6 +13,10 @@ Manages a destination for a Sevalla load balancer.
 ## Example Usage
 
 ```terraform
+resource "sevalla_load_balancer" "example" {
+  display_name = "my-load-balancer"
+}
+
 # Application destination
 resource "sevalla_load_balancer_destination" "app" {
   load_balancer_id = sevalla_load_balancer.example.id
@@ -24,9 +28,16 @@ resource "sevalla_load_balancer_destination" "app" {
 resource "sevalla_load_balancer_destination" "external" {
   load_balancer_id = sevalla_load_balancer.example.id
   service_type     = "EXTERNAL"
-  service_id       = "external"
   url              = "https://legacy.example.com"
   weight           = 20
+}
+
+# Backup destination: gets traffic only when no primary destination can take it
+resource "sevalla_load_balancer_destination" "backup" {
+  load_balancer_id = sevalla_load_balancer.example.id
+  service_type     = "EXTERNAL"
+  url              = "https://backup.example.com"
+  is_backup        = true
 }
 ```
 
@@ -40,12 +51,13 @@ resource "sevalla_load_balancer_destination" "external" {
 
 ### Optional
 
+- `is_backup` (Boolean) Whether the destination is a backup. A backup gets no traffic while any primary (non-backup) destination is enabled. With failover enabled, backups also take over when every primary has been taken out of rotation by an `ENFORCE` rule. Defaults to `false`: Terraform owns this flag, so a destination made a backup elsewhere (for example in the dashboard) without `is_backup` in the configuration is set back to primary on the next apply.
 - `is_enabled` (Boolean) Whether the destination receives traffic. Defaults to `true`.
 - `latitude` (Number) The latitude for GEO routing (-90 to 90).
 - `longitude` (Number) The longitude for GEO routing (-180 to 180).
 - `service_id` (String) The ID of the backing service. Required for every type except `EXTERNAL`, where it must not be set.
-- `url` (String) The URL of an `EXTERNAL` destination.
-- `weight` (Number) The traffic weight for weighted routing (0-10000). Higher values receive proportionally more traffic.
+- `url` (String) The URL of an `EXTERNAL` destination. For the other types the API sets the URL from the service's active domain; a value set here is only a fallback used while the service has no active domain, and setting it for a service that has one makes the apply fail with an inconsistent result.
+- `weight` (Number) The traffic weight for weighted routing (0-100). Higher values receive proportionally more traffic.
 
 ### Read-Only
 

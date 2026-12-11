@@ -6,6 +6,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/sevalla/terraform-provider-sevalla/internal/client"
 )
 
@@ -45,6 +46,28 @@ func (d *loadBalancerDataSource) Schema(_ context.Context, _ datasource.SchemaRe
 			"project_id": schema.StringAttribute{
 				Description: "The project ID associated with this load balancer.",
 				Computed:    true,
+			},
+			"failover": schema.SingleNestedAttribute{
+				Description: "Failover settings of the load balancer. Null when failover was never configured.",
+				Computed:    true,
+				Attributes: map[string]schema.Attribute{
+					"enabled": schema.BoolAttribute{Description: "Whether failover is active.", Computed: true},
+					"rules": schema.ListNestedAttribute{
+						Description: "Health rules evaluated per destination.",
+						Computed:    true,
+						NestedObject: schema.NestedAttributeObject{
+							Attributes: map[string]schema.Attribute{
+								"id":             schema.StringAttribute{Description: "Identifier of the rule.", Computed: true},
+								"mode":           schema.StringAttribute{Description: "`OBSERVE` or `ENFORCE`.", Computed: true},
+								"metric":         schema.StringAttribute{Description: "`STATUS_SHARE` or `SLOW_SHARE`.", Computed: true},
+								"match":          schema.ListAttribute{Description: "Outcomes a `STATUS_SHARE` rule counts.", Computed: true, ElementType: types.StringType},
+								"slower_than_ms": schema.Int64Attribute{Description: "Latency threshold of a `SLOW_SHARE` rule, in milliseconds.", Computed: true},
+								"above_pct":      schema.Float64Attribute{Description: "Percentage at or above which the rule trips.", Computed: true},
+								"window_s":       schema.Int64Attribute{Description: "Time window in seconds.", Computed: true},
+							},
+						},
+					},
+				},
 			},
 			"name": schema.StringAttribute{
 				Description: "The system-generated name of the load balancer.",
