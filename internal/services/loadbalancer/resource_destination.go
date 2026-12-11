@@ -101,7 +101,7 @@ func (r *loadBalancerDestinationResource) Schema(_ context.Context, _ resource.S
 				},
 			},
 			"url": schema.StringAttribute{
-				Description: "The URL of an `EXTERNAL` destination. For the other types the URL of the service is used, and this value only when the service has no domain.",
+				Description: "The URL of an `EXTERNAL` destination. For the other types the API sets the URL from the service's active domain; a value set here is only a fallback used while the service has no active domain, and setting it for a service that has one makes the apply fail with an inconsistent result.",
 				Optional:    true,
 				Computed:    true,
 				PlanModifiers: []planmodifier.String{
@@ -135,7 +135,7 @@ func (r *loadBalancerDestinationResource) Schema(_ context.Context, _ resource.S
 				},
 			},
 			"is_backup": schema.BoolAttribute{
-				Description: "Whether the destination is a backup. A backup gets no traffic while any primary (non-backup) destination is enabled. With failover enabled, backups also take over when every primary has been taken out of rotation by an `ENFORCE` rule. Defaults to `false`.",
+				Description: "Whether the destination is a backup. A backup gets no traffic while any primary (non-backup) destination is enabled. With failover enabled, backups also take over when every primary has been taken out of rotation by an `ENFORCE` rule. Defaults to `false`: Terraform owns this flag, so a destination made a backup elsewhere (for example in the dashboard) without `is_backup` in the configuration is set back to primary on the next apply.",
 				Optional:    true,
 				Computed:    true,
 				Default:     booldefault.StaticBool(false),
@@ -277,7 +277,9 @@ func (r *loadBalancerDestinationResource) Update(ctx context.Context, req resour
 }
 
 // ModifyPlan marks url and coordinates the configuration leaves out as unknown when a
-// service destination is patched: the API derives them again from the service then.
+// service destination may be patched: the API derives them again from the service then.
+// A value still unknown at plan time may turn into a patch at apply, and only unknown
+// values may change between the two.
 func (r *loadBalancerDestinationResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
 	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
 		return
@@ -286,7 +288,12 @@ func (r *loadBalancerDestinationResource) ModifyPlan(ctx context.Context, req re
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
-	if resp.Diagnostics.HasError() || plan.ServiceType.ValueString() == "EXTERNAL" || buildDestinationUpdateRequest(&plan, &state) == nil {
+	if resp.Diagnostics.HasError() || plan.ServiceType.ValueString() == "EXTERNAL" {
+		return
+	}
+	mayPatch := buildDestinationUpdateRequest(&plan, &state) != nil || plan.Weight.IsUnknown() || plan.URL.IsUnknown() ||
+		plan.Latitude.IsUnknown() || plan.Longitude.IsUnknown() || plan.IsBackup.IsUnknown()
+	if !mayPatch {
 		return
 	}
 	if config.URL.IsNull() {

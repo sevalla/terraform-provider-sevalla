@@ -275,3 +275,46 @@ resource "sevalla_load_balancer" "test" {
 		},
 	})
 }
+
+func TestLoadBalancerDestination_FakeAPIWeightUnknownAtPlan(t *testing.T) {
+	calls := &fakeLBCalls{}
+	testutil.FakeAPI(t, fakeLoadBalancerAPI(t, calls))
+	config := func(weight int) string {
+		return fmt.Sprintf(`
+resource "terraform_data" "weight" {
+  input = %d
+}
+
+resource "sevalla_load_balancer" "test" {
+  display_name = "tf-fake"
+}
+
+resource "sevalla_load_balancer_destination" "test" {
+  load_balancer_id = sevalla_load_balancer.test.id
+  service_type     = "APP"
+  service_id       = "app-1"
+  weight           = terraform_data.weight.output
+}
+`, weight)
+	}
+	destName := "sevalla_load_balancer_destination.test"
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testutil.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: config(10),
+				Check:  resource.TestCheckResourceAttr(destName, "weight", "10"),
+			},
+			{
+				Config: config(20),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(destName, "weight", "20"),
+					resource.TestCheckResourceAttr(destName, "url", "https://app-1-active.example.com"),
+					resource.TestCheckResourceAttr(destName, "latitude", "50.1"),
+					expectCalls(calls, fakeLBCalls{destCreates: 1, destPatches: 1}),
+				),
+			},
+		},
+	})
+}
