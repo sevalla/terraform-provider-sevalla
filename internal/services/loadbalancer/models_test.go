@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/sevalla/terraform-provider-sevalla/internal/client"
 )
@@ -42,7 +43,7 @@ func TestExpandFailover_LeavesOutUnknownRuleIDs(t *testing.T) {
 		Enabled: types.BoolValue(true),
 		Rules: []failoverRuleModel{{
 			ID: types.StringUnknown(), Mode: types.StringValue("ENFORCE"), Metric: types.StringValue("STATUS_SHARE"),
-			Match: []string{"5xx"}, SlowerThanMs: types.Int64Null(), AbovePct: types.Float64Value(50), WindowS: types.Int64Value(60),
+			Match: types.ListValueMust(types.StringType, []attr.Value{types.StringValue("5xx")}), SlowerThanMs: types.Int64Null(), AbovePct: types.Float64Value(50), WindowS: types.Int64Value(60),
 		}},
 	})
 	if diags.HasError() {
@@ -109,5 +110,80 @@ func TestBuildDestinationUpdateRequest(t *testing.T) {
 	req := buildDestinationUpdateRequest(&plan, &state)
 	if req == nil || *req.Weight != 0 || !*req.IsBackup || req.URL != nil || req.Latitude != nil || req.Longitude != nil {
 		t.Errorf("expected only weight and is_backup, got %+v", req)
+	}
+}
+
+func failoverValue(t *testing.T, enabled types.Bool, rules ...failoverRuleModel) types.Object {
+	t.Helper()
+	elements := []attr.Value{}
+	for _, rule := range rules {
+		element, diags := types.ObjectValueFrom(context.Background(), failoverRuleAttrTypes, rule)
+		if diags.HasError() {
+			t.Fatal(diags)
+		}
+		elements = append(elements, element)
+	}
+	value, diags := types.ObjectValue(failoverAttrTypes, map[string]attr.Value{
+		"enabled": enabled,
+		"rules":   types.ListValueMust(types.ObjectType{AttrTypes: failoverRuleAttrTypes}, elements),
+	})
+	if diags.HasError() {
+		t.Fatal(diags)
+	}
+	return value
+}
+
+func rule(id, metric string, match types.List, slowerThanMs types.Int64) failoverRuleModel {
+	idValue := types.StringNull()
+	if id != "" {
+		idValue = types.StringValue(id)
+	}
+	return failoverRuleModel{
+		ID: idValue, Mode: types.StringValue("ENFORCE"), Metric: types.StringValue(metric), Match: match,
+		SlowerThanMs: slowerThanMs, AbovePct: types.Float64Value(50), WindowS: types.Int64Value(60),
+	}
+}
+
+func TestValidateFailover(t *testing.T) {
+	ctx := context.Background()
+	match := types.ListValueMust(types.StringType, []attr.Value{types.StringValue("5xx")})
+	noMatch := types.ListNull(types.StringType)
+	on := types.BoolValue(true)
+
+	for name, tc := range map[string]struct {
+		failover types.Object
+		errors   int
+	}{
+		"valid":                         {failoverValue(t, on, rule("a", "STATUS_SHARE", match, types.Int64Null()), rule("", "SLOW_SHARE", noMatch, types.Int64Value(2000))), 0},
+		"null":                          {types.ObjectNull(failoverAttrTypes), 0},
+		"unknown":                       {types.ObjectUnknown(failoverAttrTypes), 0},
+		"enabled without rules":         {failoverValue(t, on), 1},
+		"disabled without rules":        {failoverValue(t, types.BoolValue(false)), 0},
+		"enabled unknown without rules": {failoverValue(t, types.BoolUnknown()), 0},
+		"status share without match":    {failoverValue(t, on, rule("", "STATUS_SHARE", noMatch, types.Int64Null())), 1},
+		"status share with threshold":   {failoverValue(t, on, rule("", "STATUS_SHARE", match, types.Int64Value(2000))), 1},
+		"slow share without threshold":  {failoverValue(t, on, rule("", "SLOW_SHARE", noMatch, types.Int64Null())), 1},
+		"slow share with match":         {failoverValue(t, on, rule("", "SLOW_SHARE", match, types.Int64Value(2000))), 1},
+		"unknown metric":                {failoverValue(t, on, rule("", "STATUS_SHARE", noMatch, types.Int64Null()), failoverRuleModel{ID: types.StringNull(), Mode: types.StringValue("ENFORCE"), Metric: types.StringUnknown(), Match: noMatch, SlowerThanMs: types.Int64Null(), AbovePct: types.Float64Value(50), WindowS: types.Int64Value(60)}), 1},
+		"unknown match and threshold":   {failoverValue(t, on, rule("", "STATUS_SHARE", types.ListUnknown(types.StringType), types.Int64Unknown())), 0},
+		"duplicate ids":                 {failoverValue(t, on, rule("a", "STATUS_SHARE", match, types.Int64Null()), rule("a", "STATUS_SHARE", match, types.Int64Null())), 1},
+		"unknown ids":                   {failoverValue(t, on, rule("a", "STATUS_SHARE", match, types.Int64Null()), failoverRuleModel{ID: types.StringUnknown(), Mode: types.StringValue("ENFORCE"), Metric: types.StringValue("STATUS_SHARE"), Match: match, SlowerThanMs: types.Int64Null(), AbovePct: types.Float64Value(50), WindowS: types.Int64Value(60)}), 0},
+	} {
+		if got := validateFailover(ctx, tc.failover).ErrorsCount(); got != tc.errors {
+			t.Errorf("%s: expected %d errors, got %d", name, tc.errors, got)
+		}
+	}
+}
+
+func TestValidateFailover_UnknownRules(t *testing.T) {
+	value, diags := types.ObjectValue(failoverAttrTypes, map[string]attr.Value{
+		"enabled": types.BoolValue(true),
+		"rules":   types.ListUnknown(types.ObjectType{AttrTypes: failoverRuleAttrTypes}),
+	})
+	if diags.HasError() {
+		t.Fatal(diags)
+	}
+	if got := validateFailover(context.Background(), value); got.HasError() {
+		t.Errorf("expected no errors for unknown rules, got %v", got)
 	}
 }

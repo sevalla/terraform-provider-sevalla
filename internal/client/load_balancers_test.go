@@ -220,7 +220,7 @@ func TestGetLoadBalancerDestination_Success(t *testing.T) {
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"id":"dest-456","is_enabled":false,"is_backup":true}`))
+		_, _ = w.Write([]byte(`{"id":"dest-456","is_enabled":false,"is_backup":true}`))
 	})
 	defer server.Close()
 

@@ -20,9 +20,10 @@ import (
 )
 
 var (
-	_ resource.Resource                = &loadBalancerResource{}
-	_ resource.ResourceWithConfigure   = &loadBalancerResource{}
-	_ resource.ResourceWithImportState = &loadBalancerResource{}
+	_ resource.Resource                   = &loadBalancerResource{}
+	_ resource.ResourceWithConfigure      = &loadBalancerResource{}
+	_ resource.ResourceWithImportState    = &loadBalancerResource{}
+	_ resource.ResourceWithValidateConfig = &loadBalancerResource{}
 )
 
 type loadBalancerResource struct {
@@ -104,6 +105,7 @@ func (r *loadBalancerResource) Schema(_ context.Context, _ resource.SchemaReques
 									Description: "Outcomes a `STATUS_SHARE` rule counts: a status code (`503`), a status class (`5xx`) or `unreachable`. Required for `STATUS_SHARE`, not set for `SLOW_SHARE`.",
 									Optional:    true,
 									ElementType: types.StringType,
+									Validators:  []validator.List{listvalidator.SizeAtLeast(1)},
 								},
 								"slower_than_ms": schema.Int64Attribute{
 									Description: "Latency threshold in milliseconds for a `SLOW_SHARE` rule: 250, 500, 1000, 2000, 3000, 5000, 10000 or 30000. Required for `SLOW_SHARE`, not set for `STATUS_SHARE`.",
@@ -153,6 +155,15 @@ func (r *loadBalancerResource) Schema(_ context.Context, _ resource.SchemaReques
 			},
 		},
 	}
+}
+
+func (r *loadBalancerResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
+	var failover types.Object
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("failover"), &failover)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	resp.Diagnostics.Append(validateFailover(ctx, failover)...)
 }
 
 func (r *loadBalancerResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {

@@ -5,6 +5,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 	"github.com/sevalla/terraform-provider-sevalla/internal/client"
@@ -32,7 +33,7 @@ type failoverRuleModel struct {
 	ID           types.String  `tfsdk:"id"`
 	Mode         types.String  `tfsdk:"mode"`
 	Metric       types.String  `tfsdk:"metric"`
-	Match        []string      `tfsdk:"match"`
+	Match        types.List    `tfsdk:"match"`
 	SlowerThanMs types.Int64   `tfsdk:"slower_than_ms"`
 	AbovePct     types.Float64 `tfsdk:"above_pct"`
 	WindowS      types.Int64   `tfsdk:"window_s"`
@@ -100,11 +101,19 @@ func flattenFailover(ctx context.Context, failover *client.LoadBalancerFailover)
 		if rule.SlowerThanMs != nil {
 			slowerThanMs = types.Int64Value(int64(*rule.SlowerThanMs))
 		}
+		match := types.ListNull(types.StringType)
+		if rule.Match != nil {
+			var diags diag.Diagnostics
+			match, diags = types.ListValueFrom(ctx, types.StringType, rule.Match)
+			if diags.HasError() {
+				return types.ObjectNull(failoverAttrTypes), diags
+			}
+		}
 		model.Rules = append(model.Rules, failoverRuleModel{
 			ID:           optionalString(rule.ID),
 			Mode:         types.StringValue(rule.Mode),
 			Metric:       types.StringValue(rule.Metric),
-			Match:        rule.Match,
+			Match:        match,
 			SlowerThanMs: slowerThanMs,
 			AbovePct:     types.Float64Value(rule.AbovePct),
 			WindowS:      types.Int64Value(int64(rule.WindowS)),
@@ -126,9 +135,11 @@ func expandFailover(ctx context.Context, value types.Object) (*client.LoadBalanc
 		out := client.LoadBalancerFailoverRule{
 			Mode:     rule.Mode.ValueString(),
 			Metric:   rule.Metric.ValueString(),
-			Match:    rule.Match,
 			AbovePct: rule.AbovePct.ValueFloat64(),
 			WindowS:  int(rule.WindowS.ValueInt64()),
+		}
+		if isKnown(rule.Match) {
+			diags.Append(rule.Match.ElementsAs(ctx, &out.Match, false)...)
 		}
 		if !rule.ID.IsNull() && !rule.ID.IsUnknown() {
 			out.ID = rule.ID.ValueStringPointer()
@@ -196,4 +207,58 @@ func optionalString(s *string) types.String {
 		return types.StringNull()
 	}
 	return types.StringValue(*s)
+}
+
+// validateFailover checks at plan time what the API would reject: the fields each metric
+// needs, a rule for enabled failover and unique rule ids. Unknown values are skipped.
+func validateFailover(ctx context.Context, failover types.Object) diag.Diagnostics {
+	var diags diag.Diagnostics
+	if !isKnown(failover) {
+		return diags
+	}
+	var config struct {
+		Enabled types.Bool `tfsdk:"enabled"`
+		Rules   types.List `tfsdk:"rules"`
+	}
+	diags.Append(failover.As(ctx, &config, basetypes.ObjectAsOptions{})...)
+	if diags.HasError() || config.Rules.IsUnknown() {
+		return diags
+	}
+	rules := path.Root("failover").AtName("rules")
+	if config.Enabled.ValueBool() && len(config.Rules.Elements()) == 0 {
+		diags.AddAttributeError(rules, "Failover Needs a Rule", "Enabling failover needs at least one rule.")
+	}
+	ids := map[string]bool{}
+	for i, element := range config.Rules.Elements() {
+		object, ok := element.(types.Object)
+		if !ok || !isKnown(object) {
+			continue
+		}
+		var rule failoverRuleModel
+		diags.Append(object.As(ctx, &rule, basetypes.ObjectAsOptions{UnhandledUnknownAsEmpty: true})...)
+		at := rules.AtListIndex(i)
+		if isKnown(rule.ID) {
+			if ids[rule.ID.ValueString()] {
+				diags.AddAttributeError(at.AtName("id"), "Duplicate Failover Rule ID", "Rule id "+rule.ID.ValueString()+" is used more than once.")
+			}
+			ids[rule.ID.ValueString()] = true
+		}
+		required, other := "match", "slower_than_ms"
+		requiredValue, otherValue := attr.Value(rule.Match), attr.Value(rule.SlowerThanMs)
+		switch rule.Metric.ValueString() {
+		case "SLOW_SHARE":
+			required, other = other, required
+			requiredValue, otherValue = otherValue, requiredValue
+		case "STATUS_SHARE":
+		default:
+			continue
+		}
+		if requiredValue.IsNull() {
+			diags.AddAttributeError(at.AtName(required), "Missing Failover Rule Field", required+" is required for "+rule.Metric.ValueString()+" rules.")
+		}
+		if isKnown(otherValue) {
+			diags.AddAttributeError(at.AtName(other), "Unexpected Failover Rule Field", other+" must not be set for "+rule.Metric.ValueString()+" rules.")
+		}
+	}
+	return diags
 }

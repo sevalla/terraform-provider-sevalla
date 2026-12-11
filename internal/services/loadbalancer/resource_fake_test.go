@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -70,9 +71,12 @@ func fakeLoadBalancerAPI(t *testing.T, calls *fakeLBCalls) http.HandlerFunc {
 			calls.destCreates++
 			isBackup, _ := in["is_backup"].(bool)
 			dest = map[string]any{
-				"id": "d-1", "service_id": nil, "service_type": in["service_type"], "is_enabled": true,
+				"id": "d-1", "service_id": in["service_id"], "service_type": in["service_type"], "is_enabled": true,
 				"weight": in["weight"], "url": in["url"], "latitude": nil, "longitude": nil, "is_backup": isBackup,
 				"created_at": stamp, "updated_at": stamp,
+			}
+			if in["service_type"] != "EXTERNAL" {
+				dest["url"] = "https://app-1.example.com"
 			}
 			w.WriteHeader(http.StatusCreated)
 			json.NewEncoder(w).Encode(dest)
@@ -82,6 +86,14 @@ func fakeLoadBalancerAPI(t *testing.T, calls *fakeLBCalls) http.HandlerFunc {
 				calls.destPatches++
 				for key, value := range in {
 					dest[key] = value
+				}
+				// Like the API, a patch takes a service destination's URL from its active domain
+				// and fills missing coordinates from the app's region.
+				if dest["service_type"] != "EXTERNAL" {
+					dest["url"] = "https://app-1-active.example.com"
+					if dest["latitude"] == nil {
+						dest["latitude"], dest["longitude"] = 50.1, 8.7
+					}
 				}
 				json.NewEncoder(w).Encode(dest)
 			case http.MethodGet:
@@ -174,6 +186,91 @@ func TestLoadBalancer_FakeAPIFailoverAndDestinationUpdate(t *testing.T) {
 				ImportState:       true,
 				ImportStateId:     "lb-1/d-1",
 				ImportStateVerify: true,
+			},
+		},
+	})
+}
+
+func appDestinationConfig(weight int, backup string) string {
+	return fmt.Sprintf(`
+resource "sevalla_load_balancer" "test" {
+  display_name = "tf-fake"
+}
+
+resource "sevalla_load_balancer_destination" "test" {
+  load_balancer_id = sevalla_load_balancer.test.id
+  service_type     = "APP"
+  service_id       = "app-1"
+  weight           = %d
+%s
+}
+`, weight, backup)
+}
+
+func TestLoadBalancerDestination_FakeAPIServiceDestinationUpdate(t *testing.T) {
+	calls := &fakeLBCalls{}
+	testutil.FakeAPI(t, fakeLoadBalancerAPI(t, calls))
+	destName := "sevalla_load_balancer_destination.test"
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testutil.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: appDestinationConfig(10, "  is_backup = true"),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(destName, "url", "https://app-1.example.com"),
+					resource.TestCheckNoResourceAttr(destName, "latitude"),
+					resource.TestCheckResourceAttr(destName, "is_backup", "true"),
+				),
+			},
+			{
+				Config: appDestinationConfig(20, "  is_backup = true"),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(destName, "weight", "20"),
+					resource.TestCheckResourceAttr(destName, "url", "https://app-1-active.example.com"),
+					resource.TestCheckResourceAttr(destName, "latitude", "50.1"),
+					resource.TestCheckResourceAttr(destName, "longitude", "8.7"),
+					expectCalls(calls, fakeLBCalls{destCreates: 1, destPatches: 1}),
+				),
+			},
+			{
+				Config: appDestinationConfig(20, ""),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(destName, "is_backup", "false"),
+					resource.TestCheckResourceAttr(destName, "id", "d-1"),
+					expectCalls(calls, fakeLBCalls{destCreates: 1, destPatches: 2}),
+				),
+			},
+		},
+	})
+}
+
+func TestLoadBalancer_FailoverValidatedAtPlan(t *testing.T) {
+	testutil.FakeAPI(t, fakeLoadBalancerAPI(t, &fakeLBCalls{}))
+	config := func(rule string) string {
+		return fmt.Sprintf(`
+resource "sevalla_load_balancer" "test" {
+  display_name = "tf-fake"
+  failover = {
+    enabled = true
+    rules   = [%s]
+  }
+}
+`, rule)
+	}
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testutil.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config:      config(`{ mode = "ENFORCE", metric = "STATUS_SHARE", above_pct = 50, window_s = 60 }`),
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile(`match is required for STATUS_SHARE rules`),
+			},
+			{
+				Config:      config(`{ mode = "OBSERVE", metric = "SLOW_SHARE", match = [], slower_than_ms = 2000, above_pct = 20, window_s = 300 }`),
+				PlanOnly:    true,
+				ExpectError: regexp.MustCompile(`at least 1 elements`),
 			},
 		},
 	})

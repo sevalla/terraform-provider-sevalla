@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/float64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
@@ -25,6 +26,7 @@ var (
 	_ resource.Resource                = &loadBalancerDestinationResource{}
 	_ resource.ResourceWithConfigure   = &loadBalancerDestinationResource{}
 	_ resource.ResourceWithImportState = &loadBalancerDestinationResource{}
+	_ resource.ResourceWithModifyPlan  = &loadBalancerDestinationResource{}
 )
 
 type loadBalancerDestinationResource struct {
@@ -136,9 +138,7 @@ func (r *loadBalancerDestinationResource) Schema(_ context.Context, _ resource.S
 				Description: "Whether the destination is a backup. A backup gets no traffic while any primary (non-backup) destination is enabled. With failover enabled, backups also take over when every primary has been taken out of rotation by an `ENFORCE` rule. Defaults to `false`.",
 				Optional:    true,
 				Computed:    true,
-				PlanModifiers: []planmodifier.Bool{
-					boolplanmodifier.UseStateForUnknown(),
-				},
+				Default:     booldefault.StaticBool(false),
 			},
 			"created_at": schema.StringAttribute{
 				Description: "The timestamp when the destination was created.",
@@ -274,6 +274,31 @@ func (r *loadBalancerDestinationResource) Update(ctx context.Context, req resour
 
 	flattenLBDestination(dest, &plan)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+}
+
+// ModifyPlan marks url and coordinates the configuration leaves out as unknown when a
+// service destination is patched: the API derives them again from the service then.
+func (r *loadBalancerDestinationResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
+		return
+	}
+	var plan, state, config LoadBalancerDestinationResourceModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+	if resp.Diagnostics.HasError() || plan.ServiceType.ValueString() == "EXTERNAL" || buildDestinationUpdateRequest(&plan, &state) == nil {
+		return
+	}
+	if config.URL.IsNull() {
+		plan.URL = types.StringUnknown()
+	}
+	if config.Latitude.IsNull() {
+		plan.Latitude = types.Float64Unknown()
+	}
+	if config.Longitude.IsNull() {
+		plan.Longitude = types.Float64Unknown()
+	}
+	resp.Diagnostics.Append(resp.Plan.Set(ctx, &plan)...)
 }
 
 // buildDestinationUpdateRequest returns the configured fields that differ from the state,

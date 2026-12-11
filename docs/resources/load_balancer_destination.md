@@ -13,6 +13,10 @@ Manages a destination for a Sevalla load balancer.
 ## Example Usage
 
 ```terraform
+resource "sevalla_load_balancer" "example" {
+  display_name = "my-load-balancer"
+}
+
 # Application destination
 resource "sevalla_load_balancer_destination" "app" {
   load_balancer_id = sevalla_load_balancer.example.id
@@ -30,7 +34,7 @@ resource "sevalla_load_balancer_destination" "external" {
 
 # Backup destination: gets traffic only when no primary destination can take it
 resource "sevalla_load_balancer_destination" "backup" {
-  load_balancer_id = sevalla_load_balancer.failover.id
+  load_balancer_id = sevalla_load_balancer.example.id
   service_type     = "EXTERNAL"
   url              = "https://backup.example.com"
   is_backup        = true
