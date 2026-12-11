@@ -41,6 +41,7 @@ type LoadBalancerDestinationResourceModel struct {
 	Latitude       types.Float64 `tfsdk:"latitude"`
 	Longitude      types.Float64 `tfsdk:"longitude"`
 	IsEnabled      types.Bool    `tfsdk:"is_enabled"`
+	IsBackup       types.Bool    `tfsdk:"is_backup"`
 	CreatedAt      types.String  `tfsdk:"created_at"`
 	UpdatedAt      types.String  `tfsdk:"updated_at"`
 }
@@ -89,22 +90,20 @@ func (r *loadBalancerDestinationResource) Schema(_ context.Context, _ resource.S
 				},
 			},
 			"weight": schema.Int64Attribute{
-				Description: "The traffic weight for weighted routing (0-10000). Higher values receive proportionally more traffic.",
+				Description: "The traffic weight for weighted routing (0-100). Higher values receive proportionally more traffic.",
 				Optional:    true,
 				Computed:    true,
-				Validators:  []validator.Int64{int64validator.Between(0, 10000)},
+				Validators:  []validator.Int64{int64validator.Between(0, 100)},
 				PlanModifiers: []planmodifier.Int64{
 					int64planmodifier.UseStateForUnknown(),
-					int64planmodifier.RequiresReplace(),
 				},
 			},
 			"url": schema.StringAttribute{
-				Description: "The URL of an `EXTERNAL` destination.",
+				Description: "The URL of an `EXTERNAL` destination. For the other types the URL of the service is used, and this value only when the service has no domain.",
 				Optional:    true,
 				Computed:    true,
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.UseStateForUnknown(),
-					stringplanmodifier.RequiresReplace(),
 				},
 			},
 			"latitude": schema.Float64Attribute{
@@ -114,7 +113,6 @@ func (r *loadBalancerDestinationResource) Schema(_ context.Context, _ resource.S
 				Validators:  []validator.Float64{float64validator.Between(-90, 90)},
 				PlanModifiers: []planmodifier.Float64{
 					float64planmodifier.UseStateForUnknown(),
-					float64planmodifier.RequiresReplace(),
 				},
 			},
 			"longitude": schema.Float64Attribute{
@@ -124,11 +122,18 @@ func (r *loadBalancerDestinationResource) Schema(_ context.Context, _ resource.S
 				Validators:  []validator.Float64{float64validator.Between(-180, 180)},
 				PlanModifiers: []planmodifier.Float64{
 					float64planmodifier.UseStateForUnknown(),
-					float64planmodifier.RequiresReplace(),
 				},
 			},
 			"is_enabled": schema.BoolAttribute{
 				Description: "Whether the destination receives traffic. Defaults to `true`.",
+				Optional:    true,
+				Computed:    true,
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"is_backup": schema.BoolAttribute{
+				Description: "Whether the destination is a backup. A backup gets no traffic while any primary (non-backup) destination is enabled. With failover enabled, backups also take over when every primary has been taken out of rotation by an `ENFORCE` rule. Defaults to `false`.",
 				Optional:    true,
 				Computed:    true,
 				PlanModifiers: []planmodifier.Bool{
@@ -197,6 +202,9 @@ func (r *loadBalancerDestinationResource) Create(ctx context.Context, req resour
 		v := plan.Longitude.ValueFloat64()
 		createReq.Longitude = &v
 	}
+	if isKnown(plan.IsBackup) {
+		createReq.IsBackup = plan.IsBackup.ValueBoolPointer()
+	}
 	dest, err := r.client.CreateLoadBalancerDestination(ctx, lbID, createReq)
 	if err != nil {
 		resp.Diagnostics.AddError("Error Creating Load Balancer Destination", err.Error())
@@ -223,7 +231,7 @@ func (r *loadBalancerDestinationResource) Read(ctx context.Context, req resource
 		return
 	}
 
-	found, err := r.find(ctx, state.LoadBalancerID.ValueString(), state.ID.ValueString())
+	found, err := r.client.GetLoadBalancerDestination(ctx, state.LoadBalancerID.ValueString(), state.ID.ValueString())
 	if err != nil {
 		if client.IsNotFound(err) {
 			resp.State.RemoveResource(ctx)
@@ -233,17 +241,13 @@ func (r *loadBalancerDestinationResource) Read(ctx context.Context, req resource
 		return
 	}
 
-	if found == nil {
-		resp.State.RemoveResource(ctx)
-		return
-	}
-
 	flattenLBDestination(found, &state)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
-// Update is only reached when is_enabled changes; every other argument forces replacement.
+// Update changes weight, url, coordinates and is_backup in place and toggles is_enabled;
+// the load balancer and the service force replacement.
 func (r *loadBalancerDestinationResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
 	var plan, state LoadBalancerDestinationResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
@@ -253,9 +257,12 @@ func (r *loadBalancerDestinationResource) Update(ctx context.Context, req resour
 	}
 
 	lbID := state.LoadBalancerID.ValueString()
-	dest, err := r.find(ctx, lbID, state.ID.ValueString())
-	if err == nil && dest == nil {
-		err = fmt.Errorf("destination %s not found", state.ID.ValueString())
+	var dest *client.LoadBalancerDestination
+	var err error
+	if patch := buildDestinationUpdateRequest(&plan, &state); patch != nil {
+		dest, err = r.client.UpdateLoadBalancerDestination(ctx, lbID, state.ID.ValueString(), patch)
+	} else {
+		dest, err = r.client.GetLoadBalancerDestination(ctx, lbID, state.ID.ValueString())
 	}
 	if err == nil {
 		dest, err = r.setEnabled(ctx, lbID, dest, plan.IsEnabled)
@@ -269,19 +276,30 @@ func (r *loadBalancerDestinationResource) Update(ctx context.Context, req resour
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
-// find returns the destination with the given ID, or nil when there is none.
-// The API has no endpoint to get a single destination.
-func (r *loadBalancerDestinationResource) find(ctx context.Context, lbID, destID string) (*client.LoadBalancerDestination, error) {
-	destinations, err := r.client.ListLoadBalancerDestinations(ctx, lbID)
-	if err != nil {
-		return nil, err
+// buildDestinationUpdateRequest returns the configured fields that differ from the state,
+// or nil when none does.
+func buildDestinationUpdateRequest(plan, state *LoadBalancerDestinationResourceModel) *client.UpdateLoadBalancerDestinationRequest {
+	req := client.UpdateLoadBalancerDestinationRequest{}
+	if isKnown(plan.Weight) && !plan.Weight.Equal(state.Weight) {
+		v := int(plan.Weight.ValueInt64())
+		req.Weight = &v
 	}
-	for i := range destinations {
-		if destinations[i].ID == destID {
-			return &destinations[i], nil
-		}
+	if isKnown(plan.URL) && !plan.URL.Equal(state.URL) {
+		req.URL = plan.URL.ValueStringPointer()
 	}
-	return nil, nil
+	if isKnown(plan.Latitude) && !plan.Latitude.Equal(state.Latitude) {
+		req.Latitude = plan.Latitude.ValueFloat64Pointer()
+	}
+	if isKnown(plan.Longitude) && !plan.Longitude.Equal(state.Longitude) {
+		req.Longitude = plan.Longitude.ValueFloat64Pointer()
+	}
+	if isKnown(plan.IsBackup) && !plan.IsBackup.Equal(state.IsBackup) {
+		req.IsBackup = plan.IsBackup.ValueBoolPointer()
+	}
+	if req == (client.UpdateLoadBalancerDestinationRequest{}) {
+		return nil
+	}
+	return &req
 }
 
 // setEnabled toggles the destination when its enabled state differs from
@@ -293,11 +311,7 @@ func (r *loadBalancerDestinationResource) setEnabled(ctx context.Context, lbID s
 	if err := r.client.ToggleLoadBalancerDestination(ctx, lbID, dest.ID); err != nil {
 		return nil, fmt.Errorf("could not toggle destination %s: %w", dest.ID, err)
 	}
-	toggled, err := r.find(ctx, lbID, dest.ID)
-	if err == nil && toggled == nil {
-		err = fmt.Errorf("destination %s not found after toggling it", dest.ID)
-	}
-	return toggled, err
+	return r.client.GetLoadBalancerDestination(ctx, lbID, dest.ID)
 }
 
 func (r *loadBalancerDestinationResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
@@ -336,6 +350,7 @@ func flattenLBDestination(dest *client.LoadBalancerDestination, model *LoadBalan
 		model.ServiceID = types.StringNull()
 	}
 	model.IsEnabled = types.BoolValue(dest.IsEnabled)
+	model.IsBackup = types.BoolValue(dest.IsBackup)
 
 	if dest.ServiceType != nil {
 		model.ServiceType = types.StringValue(*dest.ServiceType)

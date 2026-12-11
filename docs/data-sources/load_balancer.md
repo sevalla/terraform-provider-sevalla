@@ -34,7 +34,29 @@ output "lb_type" {
 - `company_id` (String) The company ID that owns the load balancer.
 - `created_at` (String) When the load balancer was created.
 - `display_name` (String) The display name of the load balancer.
+- `failover` (Attributes) Failover settings of the load balancer. Null when failover was never configured. (see [below for nested schema](#nestedatt--failover))
 - `name` (String) The system-generated name of the load balancer.
 - `project_id` (String) The project ID associated with this load balancer.
 - `type` (String) The routing type. Valid values: DEFAULT, GEO.
 - `updated_at` (String) When the load balancer was last updated.
+
+<a id="nestedatt--failover"></a>
+### Nested Schema for `failover`
+
+Read-Only:
+
+- `enabled` (Boolean) Whether failover is active.
+- `rules` (Attributes List) Health rules evaluated per destination. (see [below for nested schema](#nestedatt--failover--rules))
+
+<a id="nestedatt--failover--rules"></a>
+### Nested Schema for `failover.rules`
+
+Read-Only:
+
+- `above_pct` (Number) Percentage at or above which the rule trips.
+- `id` (String) Identifier of the rule.
+- `match` (List of String) Outcomes a `STATUS_SHARE` rule counts.
+- `metric` (String) `STATUS_SHARE` or `SLOW_SHARE`.
+- `mode` (String) `OBSERVE` or `ENFORCE`.
+- `slower_than_ms` (Number) Latency threshold of a `SLOW_SHARE` rule, in milliseconds.
+- `window_s` (Number) Time window in seconds.

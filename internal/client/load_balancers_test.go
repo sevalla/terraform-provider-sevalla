@@ -188,3 +188,68 @@ func TestDeleteLoadBalancerDestination_Success(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
+func TestUpdateLoadBalancerDestination_SendsOnlySetFields(t *testing.T) {
+	c, server := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPatch || r.URL.Path != "/load-balancers/lb-123/destinations/dest-456" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		if len(body) != 2 || body["weight"] != float64(0) || body["is_backup"] != true {
+			t.Errorf("unexpected body: %v", body)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(LoadBalancerDestination{ID: "dest-456", IsBackup: true})
+	})
+	defer server.Close()
+
+	weight, backup := 0, true
+	dest, err := c.UpdateLoadBalancerDestination(context.Background(), "lb-123", "dest-456", &UpdateLoadBalancerDestinationRequest{Weight: &weight, IsBackup: &backup})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !dest.IsBackup {
+		t.Error("expected IsBackup to be true")
+	}
+}
+
+func TestGetLoadBalancerDestination_Success(t *testing.T) {
+	c, server := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/load-balancers/lb-123/destinations/dest-456" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"id":"dest-456","is_enabled":false,"is_backup":true}`))
+	})
+	defer server.Close()
+
+	dest, err := c.GetLoadBalancerDestination(context.Background(), "lb-123", "dest-456")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if dest.ID != "dest-456" || dest.IsEnabled || !dest.IsBackup {
+		t.Errorf("unexpected destination: %+v", dest)
+	}
+}
+
+func TestLoadBalancerFailover_JSON(t *testing.T) {
+	body, err := json.Marshal(UpdateLoadBalancerRequest{Failover: &LoadBalancerFailover{Rules: []LoadBalancerFailoverRule{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != `{"failover":{"enabled":false,"rules":[]}}` {
+		t.Errorf("turning failover off must send an empty rules list, got %s", body)
+	}
+
+	slow := 2000
+	body, _ = json.Marshal(LoadBalancerFailoverRule{Mode: "OBSERVE", Metric: "SLOW_SHARE", SlowerThanMs: &slow, AbovePct: 20, WindowS: 300})
+	if string(body) != `{"mode":"OBSERVE","metric":"SLOW_SHARE","slower_than_ms":2000,"above_pct":20,"window_s":300}` {
+		t.Errorf("a rule without id or match must leave them out, got %s", body)
+	}
+
+	var lb LoadBalancer
+	if err := json.Unmarshal([]byte(`{"id":"lb-1","failover":null}`), &lb); err != nil || lb.Failover != nil {
+		t.Errorf("expected no failover, got %+v (%v)", lb.Failover, err)
+	}
+}

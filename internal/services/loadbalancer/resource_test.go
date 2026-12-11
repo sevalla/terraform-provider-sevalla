@@ -6,6 +6,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 	"github.com/sevalla/terraform-provider-sevalla/internal/testutil"
 )
@@ -89,6 +90,45 @@ func TestAccLoadBalancerDestination_basic(t *testing.T) {
 					return fmt.Sprintf("%s/%s", rs.Primary.Attributes["load_balancer_id"], rs.Primary.Attributes["id"]), nil
 				},
 			},
+			// Step 3: Update weight and is_backup in place
+			{
+				Config: testAccLoadBalancerDestinationUpdatedConfig(lbDisplayName, 40, true),
+				ConfigPlanChecks: resource.ConfigPlanChecks{
+					PreApply: []plancheck.PlanCheck{plancheck.ExpectResourceAction(resourceName, plancheck.ResourceActionUpdate)},
+				},
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceName, "weight", "40"),
+					resource.TestCheckResourceAttr(resourceName, "is_backup", "true"),
+				),
+			},
+		},
+	})
+}
+
+func TestAccLoadBalancer_failover(t *testing.T) {
+	displayName := fmt.Sprintf("tf-acc-test-%s", acctest.RandStringFromCharSet(8, acctest.CharSetAlphaNum))
+	resourceName := "sevalla_load_balancer.test"
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testutil.TestAccPreCheck(t) },
+		ProtoV6ProviderFactories: testutil.TestAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccLoadBalancerFailoverConfig(displayName, false),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceName, "failover.enabled", "false"),
+					resource.TestCheckResourceAttrSet(resourceName, "failover.rules.0.id"),
+					resource.TestCheckResourceAttr(resourceName, "failover.rules.1.id", "slow"),
+				),
+			},
+			{
+				Config: testAccLoadBalancerFailoverConfig(displayName, true),
+				Check:  resource.TestCheckResourceAttr(resourceName, "failover.enabled", "true"),
+			},
+			{
+				Config: testAccLoadBalancerConfig(displayName),
+				Check:  resource.TestCheckNoResourceAttr(resourceName, "failover.enabled"),
+			},
 		},
 	})
 }
@@ -143,6 +183,10 @@ resource "sevalla_load_balancer" "test" {
 }
 
 func testAccLoadBalancerDestinationConfig(lbDisplayName string) string {
+	return testAccLoadBalancerDestinationUpdatedConfig(lbDisplayName, 0, false)
+}
+
+func testAccLoadBalancerDestinationUpdatedConfig(lbDisplayName string, weight int, isBackup bool) string {
 	return fmt.Sprintf(`
 resource "sevalla_load_balancer" "test" {
   display_name = %[1]q
@@ -152,8 +196,26 @@ resource "sevalla_load_balancer_destination" "test" {
   load_balancer_id = sevalla_load_balancer.test.id
   service_type     = "EXTERNAL"
   url              = "https://example.com"
+  weight           = %[2]d
+  is_backup        = %[3]t
 }
-`, lbDisplayName)
+`, lbDisplayName, weight, isBackup)
+}
+
+func testAccLoadBalancerFailoverConfig(displayName string, enabled bool) string {
+	return fmt.Sprintf(`
+resource "sevalla_load_balancer" "test" {
+  display_name = %[1]q
+
+  failover = {
+    enabled = %[2]t
+    rules = [
+      { mode = "ENFORCE", metric = "STATUS_SHARE", match = ["unreachable", "503"], above_pct = 50, window_s = 60 },
+      { id = "slow", mode = "OBSERVE", metric = "SLOW_SHARE", slower_than_ms = 2000, above_pct = 20, window_s = 300 },
+    ]
+  }
+}
+`, displayName, enabled)
 }
 
 func testAccLoadBalancerDataSourceConfig(displayName string) string {
