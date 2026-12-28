@@ -6097,7 +6097,7 @@
                       "type": "array"
                     },
                     "is_cdn_enabled": {
-                      "description": "Whether the CDN is turned on for the application. Use the CDN toggle endpoint to change it. Null when the status is temporarily unavailable.",
+                      "description": "Whether the CDN is turned on for the application. Use the CDN toggle endpoint to change it.",
                       "example": true,
                       "type": [
                         "boolean",
@@ -6105,7 +6105,7 @@
                       ]
                     },
                     "is_edge_cache_enabled": {
-                      "description": "Whether edge caching is turned on for the application. Use the edge cache toggle endpoint to change it. Null when the status is temporarily unavailable.",
+                      "description": "Whether edge caching is turned on for the application. Use the edge cache toggle endpoint to change it.",
                       "example": false,
                       "type": [
                         "boolean",
@@ -10544,9 +10544,9 @@
                     "type": "string"
                   },
                   "commit_sha": {
-                    "description": "Full 40 character SHA of the commit to deploy. When omitted, the latest commit on the branch is deployed. The commit must be reachable from `branch` (or the default branch when `branch` is omitted), otherwise the build fails at checkout. Its message and author are read from the repository; when they cannot be, the deployment records the SHA alone. Only applies to Git-based applications and cannot be combined with `is_restart`.",
+                    "description": "Full SHA of the commit to deploy, 40 characters or 64 in SHA-256 repositories. When omitted, the latest commit on the branch is deployed. The commit must be reachable from `branch` (or the default branch when `branch` is omitted), otherwise the build fails at checkout. Its message and author are read from the repository; when they cannot be, the deployment records the SHA alone. Only applies to Git-based applications and cannot be combined with `is_restart`.",
                     "example": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
-                    "pattern": "^[0-9a-f]{40}$",
+                    "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
                     "type": "string"
                   },
                   "docker_image": {
@@ -10557,7 +10557,7 @@
                   },
                   "is_restart": {
                     "default": false,
-                    "description": "When true, redeploys using the existing build artifact from the last successful deployment, skipping the build step. Useful when you have updated runtime-level configuration and do not need to rebuild the application.",
+                    "description": "When true, redeploys using the existing build artifact from the last successful deployment, skipping the build step. Useful when you have updated runtime-level configuration and do not need to rebuild the application. A Git application that was never deployed successfully is built anyway.",
                     "type": "boolean"
                   },
                   "skip_build_cache": {
@@ -15653,7 +15653,7 @@
         ]
       },
       "patch": {
-        "description": "Update the subdomain name of a system domain. Only applies to system domains - use the add/delete endpoints to manage custom domains.",
+        "description": "Update the subdomain name of a system domain. Only applies to system domains - use the add/delete endpoints to manage custom domains. A name that is not allowed returns a 400, and a name that is already taken returns a 409.",
         "operationId": "updateApplicationDomainV3",
         "parameters": [
           {
@@ -15972,6 +15972,51 @@
                     "status": {
                       "description": "HTTP status code",
                       "example": 404,
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "message",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "description": "Error tracking code for support reference",
+                          "example": "err-abc-123",
+                          "type": "string"
+                        },
+                        "message": {
+                          "description": "Additional error details or instructions",
+                          "example": "If you need assistance, please contact support and provide this error code.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "message": {
+                      "description": "Error message",
+                      "example": "Conflict",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "HTTP status code",
+                      "example": 409,
                       "maximum": 9007199254740991,
                       "minimum": -9007199254740991,
                       "type": "integer"
@@ -16663,7 +16708,7 @@
     },
     "/applications/{id}/domains/{domain_id}/toggle": {
       "post": {
-        "description": "Enable or disable a system domain for the application. When disabled, the system domain stops serving traffic. Only applies to system domains - custom domains cannot be toggled.",
+        "description": "Enable or disable a system domain for the application. When disabled, the system domain stops serving traffic. Only applies to system domains - custom domains cannot be toggled. A system domain that a load balancer sends traffic to cannot be disabled (409).",
         "operationId": "toggleApplicationSystemDomainV3",
         "parameters": [
           {
@@ -16706,6 +16751,51 @@
                   },
                   "required": [
                     "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "description": "Error tracking code for support reference",
+                          "example": "err-abc-123",
+                          "type": "string"
+                        },
+                        "message": {
+                          "description": "Additional error details or instructions",
+                          "example": "If you need assistance, please contact support and provide this error code.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "message": {
+                      "description": "Error message",
+                      "example": "Bad request",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "HTTP status code",
+                      "example": 400,
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "message",
+                    "status"
                   ],
                   "type": "object"
                 }
@@ -16833,6 +16923,51 @@
                     "status": {
                       "description": "HTTP status code",
                       "example": 404,
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "message",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "description": "Error tracking code for support reference",
+                          "example": "err-abc-123",
+                          "type": "string"
+                        },
+                        "message": {
+                          "description": "Additional error details or instructions",
+                          "example": "If you need assistance, please contact support and provide this error code.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "message": {
+                      "description": "Error message",
+                      "example": "Conflict",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "HTTP status code",
+                      "example": 409,
                       "maximum": 9007199254740991,
                       "minimum": -9007199254740991,
                       "type": "integer"
@@ -61741,7 +61876,7 @@
         ]
       },
       "patch": {
-        "description": "Update the subdomain name of a system domain. Only applies to system domains - use the add/delete endpoints to manage custom domains.",
+        "description": "Update the subdomain name of a system domain. Only applies to system domains - use the add/delete endpoints to manage custom domains. A name that is not allowed returns a 400, and a name that is already taken returns a 409.",
         "operationId": "updateLoadBalancerDomainV3",
         "parameters": [
           {
@@ -62060,6 +62195,51 @@
                     "status": {
                       "description": "HTTP status code",
                       "example": 404,
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "message",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "description": "Error tracking code for support reference",
+                          "example": "err-abc-123",
+                          "type": "string"
+                        },
+                        "message": {
+                          "description": "Additional error details or instructions",
+                          "example": "If you need assistance, please contact support and provide this error code.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "message": {
+                      "description": "Error message",
+                      "example": "Conflict",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "HTTP status code",
+                      "example": 409,
                       "maximum": 9007199254740991,
                       "minimum": -9007199254740991,
                       "type": "integer"
@@ -62751,7 +62931,7 @@
     },
     "/load-balancers/{id}/domains/{domain_id}/toggle": {
       "post": {
-        "description": "Enable or disable a system domain for the load balancer. When disabled, the system domain stops serving traffic. Only applies to system domains - custom domains cannot be toggled.",
+        "description": "Enable or disable a system domain for the load balancer. When disabled, the system domain stops serving traffic. Only applies to system domains - custom domains cannot be toggled. A system domain that another load balancer sends traffic to cannot be disabled (409).",
         "operationId": "toggleLoadBalancerSystemDomainV3",
         "parameters": [
           {
@@ -62794,6 +62974,51 @@
                   },
                   "required": [
                     "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "description": "Error tracking code for support reference",
+                          "example": "err-abc-123",
+                          "type": "string"
+                        },
+                        "message": {
+                          "description": "Additional error details or instructions",
+                          "example": "If you need assistance, please contact support and provide this error code.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "message": {
+                      "description": "Error message",
+                      "example": "Bad request",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "HTTP status code",
+                      "example": 400,
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "message",
+                    "status"
                   ],
                   "type": "object"
                 }
@@ -62921,6 +63146,51 @@
                     "status": {
                       "description": "HTTP status code",
                       "example": 404,
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "message",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "description": "Error tracking code for support reference",
+                          "example": "err-abc-123",
+                          "type": "string"
+                        },
+                        "message": {
+                          "description": "Additional error details or instructions",
+                          "example": "If you need assistance, please contact support and provide this error code.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "message": {
+                      "description": "Error message",
+                      "example": "Conflict",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "HTTP status code",
+                      "example": 409,
                       "maximum": 9007199254740991,
                       "minimum": -9007199254740991,
                       "type": "integer"
@@ -79646,7 +79916,7 @@
                     "type": "string"
                   },
                   "git_type": {
-                    "description": "Git hosting provider for the repository. `github` - GitHub. `bitbucket` - Bitbucket. `gitlab` - GitLab. Required for private git sources when the provider cannot be auto-detected.",
+                    "description": "Git hosting provider for the repository. `github` - GitHub. `bitbucket` - Bitbucket. `gitlab` - GitLab. The provider is detected from `repo_url`, so this field has no effect.",
                     "enum": [
                       "github",
                       "bitbucket",
@@ -81092,7 +81362,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "Git hosting provider for the repository. `github` - GitHub. `bitbucket` - Bitbucket. `gitlab` - GitLab. Null for public git sources.",
+                    "description": "Git hosting provider for the repository. `github` - GitHub. `bitbucket` - Bitbucket. `gitlab` - GitLab. When `repo_url` or `source` changes, the provider is detected from the repository instead. `null` leaves it unchanged.",
                     "example": "github"
                   },
                   "ignore_deploy_paths": {
@@ -86268,7 +86538,7 @@
         ]
       },
       "patch": {
-        "description": "Update the subdomain name of a system domain. Only applies to system domains - use the add/delete endpoints to manage custom domains.",
+        "description": "Update the subdomain name of a system domain. Only applies to system domains - use the add/delete endpoints to manage custom domains. A name that is not allowed returns a 400, and a name that is already taken returns a 409.",
         "operationId": "updateStaticSiteDomainV3",
         "parameters": [
           {
@@ -86587,6 +86857,51 @@
                     "status": {
                       "description": "HTTP status code",
                       "example": 404,
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "message",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "description": "Error tracking code for support reference",
+                          "example": "err-abc-123",
+                          "type": "string"
+                        },
+                        "message": {
+                          "description": "Additional error details or instructions",
+                          "example": "If you need assistance, please contact support and provide this error code.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "message": {
+                      "description": "Error message",
+                      "example": "Conflict",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "HTTP status code",
+                      "example": 409,
                       "maximum": 9007199254740991,
                       "minimum": -9007199254740991,
                       "type": "integer"
@@ -87278,7 +87593,7 @@
     },
     "/static-sites/{id}/domains/{domain_id}/toggle": {
       "post": {
-        "description": "Enable or disable a system domain for the static site. When disabled, the system domain stops serving traffic. Only applies to system domains - custom domains cannot be toggled.",
+        "description": "Enable or disable a system domain for the static site. When disabled, the system domain stops serving traffic. Only applies to system domains - custom domains cannot be toggled. A system domain that a load balancer sends traffic to cannot be disabled (409).",
         "operationId": "toggleStaticSiteSystemDomainV3",
         "parameters": [
           {
@@ -87321,6 +87636,51 @@
                   },
                   "required": [
                     "message"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "description": "Error tracking code for support reference",
+                          "example": "err-abc-123",
+                          "type": "string"
+                        },
+                        "message": {
+                          "description": "Additional error details or instructions",
+                          "example": "If you need assistance, please contact support and provide this error code.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "message": {
+                      "description": "Error message",
+                      "example": "Bad request",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "HTTP status code",
+                      "example": 400,
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "message",
+                    "status"
                   ],
                   "type": "object"
                 }
@@ -87448,6 +87808,51 @@
                     "status": {
                       "description": "HTTP status code",
                       "example": 404,
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "message",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "description": "Error tracking code for support reference",
+                          "example": "err-abc-123",
+                          "type": "string"
+                        },
+                        "message": {
+                          "description": "Additional error details or instructions",
+                          "example": "If you need assistance, please contact support and provide this error code.",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "message": {
+                      "description": "Error message",
+                      "example": "Conflict",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "HTTP status code",
+                      "example": 409,
                       "maximum": 9007199254740991,
                       "minimum": -9007199254740991,
                       "type": "integer"
